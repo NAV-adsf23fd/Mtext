@@ -4,24 +4,20 @@
 
 /*** includes ***/
 
+#include "config.h"
 #include "util.h"
+#include <errno.h>
+#include <fcntl.h>
+#include <stdarg.h>
+#include <stddef.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/ioctl.h>
+#include <termios.h>
+#include <unistd.h>
 
 /*** defines ***/
-
-#define MTEXT_VERSION "0.0.1"
-#define MTEXT_TAB_STOP 8
-#define MTEXT_QUIT_TIMES 3
-
-#define CTRL_KEY(k) ((k) & 0x1f)
-
-typedef enum editorMode {
-  NORMAL,
-  INSERT,
-  VISUAL,
-} emode;
 
 /*** data ***/
 
@@ -63,6 +59,55 @@ void editorOpen(char *filename) {
   fclose(fp);
 }
 
+/*** terminal ***/
+
+int editorReadKey() {
+  int nread;
+  unsigned char c;
+  while ((nread = read(STDIN_FILENO, &c, 1)) != 1) {
+    if (nread == -1 && errno != EAGAIN)
+      die("read");
+  }
+  if (c == '\x1b') {
+    unsigned char seq;
+
+    if (read(STDIN_FILENO, &seq, 1) != 1)
+      return KESC;
+
+    if (seq == '[') {
+      while (read(STDIN_FILENO, &seq, 1) == 1)
+        if (seq >= '@' && seq <= '~')
+          break;
+      return KNONE;
+
+    } else if (seq == 'O') {
+      read(STDIN_FILENO, &seq, 1);
+      return KNONE;
+    }
+    return KALT(seq);
+  } else {
+    return c;
+  }
+}
+
+/*** input ***/
+
+void editorProcessKeypress() {
+  int key = editorReadKey();
+  if (key == KNONE)
+    return;
+
+  for (size_t i = 0; i < LENGTH(keys); i++) {
+    if ((keys[i].mode & E.mode) && keys[i].key == key) {
+      keys[i].func(&keys[i].arg);
+      return;
+    }
+  }
+  if (E.mode == MINSERT && key >= 32 && key <= 126) {
+    // editorInsertChar(key);
+  }
+}
+
 /*** init ***/
 
 void initEditor() {
@@ -90,7 +135,7 @@ void initEditor() {
   E.layout.window1->wh = E.layout.numrows;
 
   E.filename = NULL;
-  E.mode = NORMAL;
+  E.mode = MNORMAL;
 }
 
 int main(int argc, char *argv[]) {
@@ -98,6 +143,9 @@ int main(int argc, char *argv[]) {
 
   if (argc >= 2) {
     editorOpen(argv[1]);
+  }
+
+  while (1) {
   }
 
   return 0;
